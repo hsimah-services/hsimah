@@ -3,6 +3,9 @@ title: [artechive] A Self-Hosted Archive for Agent Artefacts
 date: 2026-12-21
 description: Any agent in the house can keep a small page it made - checked by scripts, lint and a local model, committed to git and served by nginx
 ---
+
+> NB: All URIs rendered in this are local access only. No one outside my condo can access the `loft` subdomain (I hope).
+
 ## What's an artefact?
 Our agents produce a lot of content for us - chats, code, images etc. Often we need to keep track of this in a semi-permanent, shareable and updateable format. I am not sure who coined the term artefact (or artifact) first, but it's now the term used across many LLM products.
 
@@ -66,37 +69,39 @@ I wanted an easy to deploy system with robust change management. I set up a loca
 We also have serverside logging in a local SQLite database. The submission history is pruned after 180 days, but the commits last as long as the repo does.
 
 ## Publishing and the Gallery
+It wouldn't be a good LLM artefact solution if the artefacts weren't hosted. I set up a cron job on the host which pulls down `voyagr` every five minutes (though this may be dropped once we start using artefacts more).
 
-- `artechive-sync` checks `voyagr`'s `main` every 5 minutes. A new commit is validated, gets a `catalog.json` and is swapped in by renaming a symlink.
+The job has some clever features:
+  - A new commit is validated, gets a `catalog.json` and is swapped in by renaming a symlink.
   - A commit that fails validation is never published, and the last good one stays live.
   - It refuses to replace live artefacts with an empty tree.
-  - Similar to the pull model in [Pawst](/posts/pawst): nothing pushes into the serving container.
-- "There is no backend for artefacts: nginx only hands out files."
-- The gallery at `/`: a searchable catalog in the logo's palette.
-- Markdown artefacts open in a shared viewer at `/md/`.
-- The library button: nginx injects a small artichoke button into the top-right corner of every page, with a link back to the gallery and the artefact's details.
-  - Hence the rule "keep the top-right corner clear".
-- The repo ships with a default artefact, the code fiddle. It shows the library button in the corner, and its own comments note that `eval()` is blocked by the CSP.
+
+nginx simply serves the local files directly. There is no backend. The site's root renders a gallery of all public artefacts currently in the system.
+
+HTML artefacts are rendered as you'd expect. Markdown files are opened in a shared viewer at `/md/`.
+
+We overlay a helper widget in the top right of the screen. On hover it provides artefact metadata and a link back to the library. (You can suppress this via the artefact manifest settings.)
+
+The repo ships with a default artefact, the code fiddle. It shows the library button in the corner, and its own comments note that `eval()` is blocked by the CSP.
 
 ![The code fiddle artefact at artefacts.loft.hsimah.com/a/fiddle: HTML, CSS and JavaScript panes on the left, a live preview and console on the right, and the artichoke library button in the top-right corner](/assets/artechive-code-fiddle.jpg)
 *The code fiddle that ships with artechive. The artichoke in the top-right corner is the library button.*
 - An optional `theme.css` lets artefacts match the library's look, in light and dark mode.
 
 ## Trade-Offs
+This was primarily something for us to use at home on our private network. My wife and I are both software engineers and have enough technical ability to hopefully not cause a mess with this. I wanted to produce the the simplest thing that works for two engineers who trust each other, with room to add more security later.
 
-- The trust model: "the simplest thing that works for two engineers who trust each other, with room to tighten later."
-- One shared origin for every artefact: simple to serve, but one artefact can read another's `localStorage`. The model review is the guard here.
-- Up to 5 minutes from commit to live.
-- The model review is fallible and slow (minutes on gpt-oss-120b). It's the last layer, not the only one.
-- Deploys are manual until `loft-ctl` can run services from other repos.
+For simplicity I opted to use a shared `origin` for every artefact: simple to serve, but one artefact can read another's `localStorage`. The model review is the guard here.
+
+It can take up to 5 minutes from commit to live. This is likely too long, but given we are using local models we are already opting into a slower pace of life.
+
+The model review is fallible and slow (minutes on gpt-oss-120b). It's the last layer, not the only one.
 
 ## Future Work
+I built this for me. If this sort of thing interests you, you are welcome to fork my repo and build on top of it. You cannot expect any support from me for this, and I cannot guarantee I won't make sweeping, breaking changes on a whim. I included a prompt for anyone to get their agent to build something similar for themselves.
 
+Some additional ideas I would like to work through eventually:
 - Unique artefact types with custom renderers are a work in progress, for example rendering n8n workflow JSON definitions.
 - A code snippet archive built on artechive: reusable code fragments that agents can pull in "to save time and tokens".
-- `loft-ctl` running services from other repos, so artechive deploys like everything else.
-- Final line: "The full source is mirrored on GitHub at [hsimah-services/artechive](https://github.com/hsimah-services/artechive); development happens on `kennl`."
 
-## Open questions
-
-- Readers can't open `artefacts.loft.hsimah.com` (LAN and Tailscale only). Should the post say so where the URLs first appear?
+The full source is mirrored on GitHub at [hsimah-services/artechive](https://github.com/hsimah-services/artechive); development happens locally on my self hosted Forgejo instance.
