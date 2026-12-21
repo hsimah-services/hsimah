@@ -44,18 +44,16 @@ This morning my testing artefact was to build a simple tip calulator. I used our
 `artechive` provides an intake skill (`artefact-intake`) which tells an agent how to use the tool. The MCP server is the entry point, and `scripts/artechive` (`curl` and `jq`) covers agents without MCP functionality (e.g. `pi`). The `/agents/` page and `/llms.txt` have the setup for each harness.
 
 ## MCP and Intake
+The MCP server is fairly straightfoward. We have seven tools: `get_rules`, `preview_artefact`, `submit_artefact`, `get_submission`, `list_artefacts`, `get_artefact` and `delete_artefact`.
 
-- Seven tools: `get_rules`, `preview_artefact`, `submit_artefact`, `get_submission`, `list_artefacts`, `get_artefact` and `delete_artefact`. There's a REST mirror of the same routes.
-- Auth: each of us makes our own Forgejo token with only the `read:user` scope.
-  - Only users with write access to `voyagr` can submit. `diggr` commits, with the submitter as the author.
-  - Gotcha worth sharing: a Forgejo token limited to "Specific repositories" drops the bot's admin access, so every submission failed with "Only admins can query all permissions…". Leave it on **All**.
-- Preview: runs the rule checks and lint, then serves the page at an unguessable URL for an hour. Nothing is committed.
-- Submissions settle in one of five outcomes: committed, unchanged, rejected, blocked, error.
-  - Errors can't be overridden. Warnings block, but the person can force through with a reason "in their words", and that reason goes into the commit.
+Agents are encouraged to generate an initial preview: runs the rule checks and lint, then serves the page at an unguessable URL for an hour. Nothing is committed but the artefact can be reviewed interactively in the browser.
+
+Once happy with the state of the artefact, we settle on one of five outcomes: committed, unchanged, rejected, blocked, error. At this time, I decided that errors can't be overridden. Warnings block, but the person can force through with a reason "in their words", and that reason goes into the commit.
 
 ### Three Layers, Cheapest First
+I am a software guy, I make things do stuff. I wish I was better with the security side of computers, but I generally rely on my colleagues to keep my code in line. I did try my best here and came up with several checks and balances. Will they work? Maybe.
 
-- `validate.sh` (the rules) → lint (`policy.json`, where each rule is `error`, `warn` or `off`) → model review (gpt-oss-120b on `helarctos`).
+1 `validate.sh` (the rules) → lint (`policy.json`, where each rule is `error`, `warn` or `off`) → model review (`gpt-oss`).
 - Each layer stops on an error, so the slow model only sees artefacts that already pass the rules.
 - "The model can add findings but can never lower what validate or lint found."
   - This is [Deterministic Code for an Agentic World](/posts/deterministic-code-for-an-agentic-world) again: boring checks first, the model as "a second, fallible guard".
@@ -63,10 +61,9 @@ This morning my testing artefact was to build a simple tip calulator. I used our
 - The reviewer reads the artefact as quoted data. Text inside it that tries to instruct the reviewer is itself a reason to reject.
 
 ### Why Git Over a Database?
+I wanted an easy to deploy system with robust change management. I set up a local repo (`voyagr` after the Voyager Golden Record - a famous human artefact). Each commit has a human attached to it and the commit messages record which model reviewed. The commit message is the permanent record and anything problematic can be rolled back easily.
 
-- Every artefact is a commit in `voyagr`: who submitted it, what each check said and which model reviewed it.
-- "The commit message is the permanent record." The SQLite submission history is pruned after 180 days, but the commits last as long as the repo does.
-- History and rollback come for free.
+We also have serverside logging in a local SQLite database. The submission history is pruned after 180 days, but the commits last as long as the repo does.
 
 ## Publishing and the Gallery
 
