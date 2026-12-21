@@ -3,35 +3,28 @@ title: [artechive] A Self-Hosted Archive for Agent Artefacts
 date: 2026-12-21
 description: Any agent in the house can keep a small page it made - checked by scripts, lint and a local model, committed to git and served by nginx
 ---
+## What's an artefact?
+Our agents produce a lot of content for us - chats, code, images etc. Often we need to keep track of this in a semi-permanent, shareable and updateable format. I am not sure who coined the term artefact (or artifact) first, but it's now the term used across many LLM products.
 
-## Opening / hook
+Some examples could be a code fiddle, a planning doc or a report summary of your team's recent deliverables. You want something with a URI, which looks good and is wholly owned and updated by the LLM.
 
-- Agents make lots of small, useful pages: a tip calculator, a mirrored teleprompter, a code fiddle, an explainer. Most of them are lost in the chat history once the conversation ends.
-- Semi-persistent, updateable, shareable artefacts are a common feature now. All the big boys are doing it.
-- I helped design and build the backend for our internal artefacts at work, so I know the feature set well. I thought it would be nice to have a self-hosted version.
-- What it is: artechive keeps agent-made artefacts at `artefacts.loft.hsimah.com`. It's for my wife and me, both software engineers, and it's reachable only on the LAN and over Tailscale.
-- Claude and I built it. This post is about the design and features, not how it was built.
-- Thesis: any agent, any model, can keep a page. Deterministic checks guard the door, git keeps the history and nginx just hands out files.
-- The name: artefact archive = artechive. "The logo is an artichoke, for fun."
+I did some consulting on the internal artefact tool at work - handling custom types (markdown, HTML, video, spreadsheets etec) at scale (I think we are seeing millions created every week). I decided to take that knowledge and build a self-hosted artefact creation and host solution.
 
+## Introducing the artefact archive: `artechive`
 ![The artechive logo: a pixel-art artichoke](/assets/artechive-logo.svg)
 *Artefact archive, artechive, artichoke.*
 
-- Supporting cast, in the spacedog millennial branding:
-  - `voyagr`: the repo the artefacts live in, named after the Voyager Golden Record.
-  - `diggr`: the bot that commits to it ("just a dog related term").
-  - `kennl`: our self-hosted Forgejo.
+This weekend Claude and I put our heads together to crank out the base functionality. The idea was any agent or model can build an artefact page. We would have a library of committed artefacts to be referred to in future. Aretfacts would run through some basic deterministic safety rules followed by an agentic review. Artefacts are then committed to a local git repo and served by nginx on our local network. An MCP server provides the agentic interactivity.
 
-## Where It Sits in The Loft
+`artechive` artefacts can be interactive, using HTML, CSS and JavaScript. Every top level artefact directory defines an artefact, using some sane conventions - one directory, one slug, one entry file (`index.html`, `index.md` or `workflow.json`), and the `artefact.json` describing it.
 
-- Runs on `space-needle` as three containers: `artechive` (nginx), `artechive-intake` and `artechive-sync`.
-- [Mushr's](/posts/mushr) Caddy route covers LAN and Tailscale only, never the tunnel.
-- Hosts and services the blog hasn't covered yet need a line each:
-  - `kennl`: Forgejo on `space-needle`, with its Actions runner on `helarctos`.
-  - `helarctos`: our local LLM server, a Minisforum MS-S1 MAX (Ryzen AI Max+ 395, 128 GB unified memory). It runs llama-swap with gpt-oss-120b, Qwen and a few others. Named for the sun bear genus.
-  - `sputnik`: Open WebUI and n8n, using llama-swap's models.
-- Unlike the rest of [The Loft](/posts/my-home-lab), artechive's containers are defined in their own repo. `loft-ctl` can't run those yet, so deploys are manual: check out a release tag and `docker compose up`.
-- The flow, from the README:
+There is no backend service to call, and we try to prevent any cross-site scripting from happening. The Content-Security-Policy enforces it, so a CDN link won't load at all.
+
+At this time slugs are permanent URLs. A deleted slug is retired for good and answers `410`. Every artefact shares one `origin`, so `localStorage.clear()` would wipe everyone's data.
+
+We have local lint rules providing feedback for the reviewing agent for these caveats.
+
+How an artefact is created:
 
   ```text
   agent ──MCP──▶ artechive-intake ──validate, lint, review──▶ commit to voyagr main
@@ -40,22 +33,15 @@ description: Any agent in the house can keep a small page it made - checked by s
   ```
 
 ## Making an Artefact
-
-- Walk through the screenshot. In Open WebUI (we use gpt-oss, but the model is selectable): "make a small tip calculator for artechive and preview it".
-  - `get_rules` → builds the page → `preview_artefact` → a private preview URL.
-  - "looks good commit it" → `submit_artefact` → `get_submission` twice → committed and live at `/a/tip-calculator/`.
+This morning my testing artefact was to build a simple tip calulator. I used our Open WebUI instance, `sputnik` with a brief prompt. The current model is `gpt-oss` but this is configurable to use any available model.
+  - Sent "make a small tip calculator for artechive and preview it".
+  - Watched the agent execute `get_rules` → builds the page → `preview_artefact` → a private preview URL.
+  - After playing with the preview I sent "looks good commit it" → `submit_artefact` → `get_submission` twice → committed and live at `/a/tip-calculator/`.
 
 ![Open WebUI on the left, where the model calls artechive's tools to build, preview and commit a tip calculator. On the right, the committed tip calculator is open in the browser at artefacts.loft.hsimah.com](/assets/artechive-tip-calculator.jpg)
 *Two prompts, from "make a small tip calculator" to a live page.*
 
-- "The point is any model can be used, even Claude Code."
-  - The intake skill (`artefact-intake`) tells an agent how to do it. The MCP server is the way in, and `scripts/artechive` (curl and jq) covers agents without MCP, like pi.
-  - The `/agents/` page and `/llms.txt` have the setup for each harness.
-- What makes an artefact (keep this short):
-  - One folder, one slug, one entry file (`index.html`, `index.md` or `workflow.json`), plus an `artefact.json` describing it.
-  - Self-contained: no CDNs and no fetching other hosts. The Content-Security-Policy enforces it, so "a CDN link simply won't work".
-  - Slugs are permanent URLs. A deleted slug is retired for good and answers 410.
-  - Every artefact shares one origin, so `localStorage.clear()` would wipe everyone's data. Lint warns about it.
+`artechive` provides an intake skill (`artefact-intake`) which tells an agent how to use the tool. The MCP server is the entry point, and `scripts/artechive` (`curl` and `jq`) covers agents without MCP functionality (e.g. `pi`). The `/agents/` page and `/llms.txt` have the setup for each harness.
 
 ## MCP and Intake
 
